@@ -85,8 +85,9 @@ function startClock() {
 
 function renderMeta(meta) {
   const badge = $("mode-badge");
-  badge.textContent = meta.mode === "demo" ? "DEMO · SIMULATED TRAFFIC" : meta.mode.toUpperCase() + " SENSORS";
-  badge.className = `badge ${meta.mode}`;
+  const simulatedOnly = meta.mode === "demo" || meta.mode === "review";
+  badge.textContent = simulatedOnly ? "SIMULATED TRAFFIC" : meta.mode.toUpperCase() + " SENSORS";
+  badge.className = `badge ${simulatedOnly ? "demo" : meta.mode}`;
   const dots = $("sensor-dots");
   dots.replaceChildren(
     ...Object.entries(meta.sensors).map(([name, st]) =>
@@ -94,7 +95,7 @@ function renderMeta(meta) {
   );
   $("target-label").textContent = `◎ HONEYPOT · ${meta.sensor.label.toUpperCase()}`;
   $("footer-meta").textContent =
-    `HiveWatch v${meta.version} · GeoIP ${meta.mode === "demo" ? "simulated" : "ip-api.com"} · ` +
+    `HiveWatch v${meta.version} · GeoIP ${meta.mode === "review" ? "off" : meta.mode === "demo" ? "simulated" : "ip-api.com"} · ` +
     `AbuseIPDB ${meta.abuseipdb ? "on" : "off"} · Telegram alerts ${meta.telegram ? "on" : "off"}`;
 }
 
@@ -289,6 +290,18 @@ function addTick(e) {
 }
 
 /* ------------------------------------------------------------------ alerts */
+function burstEvidence(evidence) {
+  if (!Array.isArray(evidence?.observations) || !evidence.observations.length) return null;
+  const observedSeconds = Math.round(evidence.last_seen - evidence.first_seen);
+  return el("details", { class: "burst-evidence", onclick: (event) => event.stopPropagation() },
+    el("summary", {}, `Review evidence · ${evidence.attempts} failures`),
+    el("p", {}, `${evidence.sensor.toUpperCase()} · destination port ${evidence.destination_port} · ${observedSeconds}s observed`),
+    el("p", {}, `Threshold ${evidence.threshold} in ${evidence.window_seconds}s · showing ${evidence.observations.length} event IDs`),
+    el("ol", {}, ...evidence.observations.map((ref) =>
+      el("li", {}, el("time", { datetime: new Date(ref.ts * 1000).toISOString() }, `${timeStr(ref.ts)} UTC`),
+        el("code", {}, ref.event_id)))));
+}
+
 function alertNode(a, isNew = false) {
   const color = SEV_COLOR[a.severity] || SEV_COLOR.low;
   return el("div", {
@@ -302,7 +315,9 @@ function alertNode(a, isNew = false) {
     el("div", { class: "alert-meta" },
       flag(a.country_code), el("span", {}, a.src_ip),
       a.technique ? el("span", { class: "tech" }, a.technique) : null,
-      el("span", { title: new Date(a.ts * 1000).toISOString() }, ago(a.ts))));
+      el("span", {}, a.simulated ? "Simulated" : "Sensor"),
+      el("span", { title: new Date(a.ts * 1000).toISOString() }, ago(a.ts))),
+    burstEvidence(a.evidence));
 }
 
 function renderAlerts() {

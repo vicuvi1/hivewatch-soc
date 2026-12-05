@@ -29,6 +29,34 @@ def test_slow_guessing_is_not_brute_force():
     assert "brute_force" not in run(e, events)
 
 
+def test_brute_force_separates_sensor_port_and_provenance():
+    engine = DetectionEngine()
+    common = {"event_type": "login_failed"}
+    for i in range(9):
+        assert not engine.process(ev(ts=1000 + i, **common))
+    assert not engine.process(ev(ts=1009, sensor="telnet", dst_port=23, **common))
+    assert not engine.process(ev(ts=1010, dst_port=2222, **common))
+    assert not engine.process(ev(ts=1011, simulated=True, **common))
+    last = ev(ts=1012, **common)
+    [alert] = engine.process(last)
+    assert not alert.simulated
+    assert alert.evidence["attempts"] == 10
+    assert alert.evidence["destination_port"] == 22
+    assert alert.evidence["observations"][-1] == {"event_id": last.id, "ts": last.ts}
+
+
+def test_brute_force_ignores_duplicate_and_expired_observations():
+    engine = DetectionEngine()
+    events = [ev(event_type="login_failed", ts=1070 + i) for i in range(9)]
+    assert not run(engine, events)
+    assert not engine.process(events[-1])
+    assert not engine.process(ev(event_type="login_failed", ts=1017))
+    late = ev(event_type="login_failed", ts=1060)
+    [alert] = engine.process(late)
+    assert alert.ts == 1078
+    assert alert.evidence["observations"][0]["event_id"] == late.id
+
+
 def test_username_enumeration():
     e = DetectionEngine()
     users = ["root", "admin", "oracle", "pi", "test", "git"]

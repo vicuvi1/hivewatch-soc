@@ -11,11 +11,21 @@ It deploys SSH, Telnet, HTTP and TCP honeypots, enriches every attacker with thr
 ![Docker](https://img.shields.io/badge/docker-hardened-2496ED?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-![HiveWatch demo: live attack map, detections, ATT&CK heatmap and a threat-actor profile replaying a shell session (demo mode)](docs/demo.gif)
+[Two-minute SOC case study](docs/login-burst-case-study.md) · [Run the deterministic replay](#reproduce-the-interview-demo)
+
+![HiveWatch login burst investigation in the dashboard](docs/login-burst-dashboard.png)
 
 </div>
 
----
+## Reproduce the interview demo
+
+After installing the dependencies in [Quick start](#-quick-start-demo-mode-30-seconds), run:
+
+```bash
+python -m tools.review_login_burst --serve
+```
+
+Open **http://127.0.0.1:8000** and select **Review evidence** on the SSH brute-force finding. The replay first gives the same IP six failures on each of two sensors, which produces zero findings. Four additional SSH failures produce one alert with ten SSH event IDs. Review the [case study](docs/login-burst-case-study.md) for the screenshots, API cross-check, and analyst handoff.
 
 ## Why I built this
 
@@ -41,7 +51,7 @@ HiveWatch is a small but complete blue-team pipeline. It runs the same loop a re
 
 A honeypot is a magnet for attackers, so HiveWatch treats its own attack surface seriously:
 
-- **XSS-proof dashboard.** Every value an attacker controls (usernames, passwords, commands, URLs, user agents) is rendered with `textContent` / DOM APIs, never `innerHTML`.
+- **Text-only rendering of captured values.** Every value an attacker controls (usernames, passwords, commands, URLs, user agents) is rendered with `textContent` / DOM APIs, never `innerHTML`.
 - **Strict security headers.** CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`.
 - **Optional dashboard token** (`HW_DASH_TOKEN`), compared in constant time; the WebSocket is protected too.
 - **Hardened container.** Non-root user, read-only filesystem, `cap_drop: ALL`, `no-new-privileges`, memory and PID limits, dashboard bound to `127.0.0.1` only.

@@ -300,3 +300,8 @@ ol.bars li .n { color: var(--cyan); font-family: var(--mono); flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.burst-evidence { margin-top: .65rem; font-size: .8rem; }
+.burst-evidence summary { cursor: pointer; color: #7de0fb; }
+.burst-evidence p { margin: .4rem 0; }
+.burst-evidence ol { max-height: 14rem; overflow-y: auto; margin: .4rem 0 0; padding-inline-start: 2rem; }
+.burst-evidence li code { margin-inline-start: .8rem; }
