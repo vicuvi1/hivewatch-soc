@@ -63,7 +63,7 @@ class DetectionEngine:
         self.users = defaultdict(lambda: Window(self.SPRAY_WINDOW))
         self.cred_sources = defaultdict(lambda: Window(self.STUFFING_WINDOW))
         self.ports = defaultdict(lambda: Window(self.SCAN_WINDOW))
-        self._last_fired: dict[tuple[str, str], float] = {}
+        self._last_fired: dict[tuple[str, bool, object], float] = {}
 
     # ------------------------------------------------------------------ api
     def process(self, ev: Event) -> list[Alert]:
@@ -74,13 +74,13 @@ class DetectionEngine:
         alerts.extend(self._port_scan(ev))
         out = []
         for a in alerts:
-            a.ts = ev.ts
+            a.ts = a.evidence.get("last_seen", ev.ts)
             a.country, a.country_code = ev.country, ev.country_code
             a.simulated = ev.simulated
-            key = (a.rule, a.evidence.get("dedup", a.src_ip))
+            key = (a.rule, ev.simulated, a.evidence.get("dedup", a.src_ip))
             cooldown = self.RULE_COOLDOWN.get(a.rule, self.COOLDOWN)
-            if ev.ts - self._last_fired.get(key, -1e18) >= cooldown:
-                self._last_fired[key] = ev.ts
+            if a.ts - self._last_fired.get(key, -1e18) >= cooldown:
+                self._last_fired[key] = a.ts
                 a.evidence.pop("dedup", None)
                 out.append(a)
         return out
@@ -88,9 +88,19 @@ class DetectionEngine:
     # ------------------------------------------------------------------ rules
     def _on_login_failed(self, ev: Event) -> list[Alert]:
         alerts = []
-        w = self.failed[ev.src_ip]
-        w.add(ev.ts, ev.password)
-        if w.count() >= self.BRUTE_FORCE_ATTEMPTS:
+        scope = (ev.src_ip, ev.sensor, ev.dst_port, ev.simulated)
+        w = self.failed[scope]
+        # Enrichment can finish out of order; keep the window anchored to
+        # the latest observation instead of reopening an already expired span.
+        latest = max(w.items[-1][0], ev.ts) if w.items else ev.ts
+        if ev.ts >= latest - self.BRUTE_FORCE_WINDOW and not any(ref == ev.id for _, ref in w.items):
+            w.add(ev.ts, ev.id)
+            if ev.ts < latest:
+                w.items = deque(sorted(w.items))
+                w.prune(latest)
+        else:
+            w = None
+        if w is not None and w.count() >= self.BRUTE_FORCE_ATTEMPTS:
             alerts.append(Alert(
                 rule="brute_force",
                 title=f"{ev.sensor.upper()} brute force",
@@ -98,11 +108,17 @@ class DetectionEngine:
                 src_ip=ev.src_ip,
                 technique="T1110.001",
                 description=f"{w.count()} failed logins in {self.BRUTE_FORCE_WINDOW}s on {ev.sensor}",
-                evidence={"attempts": w.count(), "sensor": ev.sensor},
+                evidence={
+                    "attempts": w.count(), "sensor": ev.sensor, "destination_port": ev.dst_port,
+                    "threshold": self.BRUTE_FORCE_ATTEMPTS, "window_seconds": self.BRUTE_FORCE_WINDOW,
+                    "first_seen": w.items[0][0], "last_seen": w.items[-1][0],
+                    "observations": [{"event_id": ref, "ts": ts} for ts, ref in list(w.items)[-20:]],
+                    "dedup": scope,
+                },
             ))
 
         if ev.username:
-            u = self.users[ev.src_ip]
+            u = self.users[(ev.src_ip, ev.simulated)]
             u.add(ev.ts, ev.username)
             if u.distinct() >= self.SPRAY_USERS:
                 alerts.append(Alert(
@@ -117,7 +133,7 @@ class DetectionEngine:
 
         if ev.username and ev.password:
             pair = f"{ev.username}:{ev.password}"
-            c = self.cred_sources[pair]
+            c = self.cred_sources[(pair, ev.simulated)]
             c.add(ev.ts, ev.src_ip)
             if c.distinct() >= self.STUFFING_IPS:
                 alerts.append(Alert(
@@ -214,7 +230,7 @@ class DetectionEngine:
         return []
 
     def _port_scan(self, ev: Event) -> list[Alert]:
-        w = self.ports[ev.src_ip]
+        w = self.ports[(ev.src_ip, ev.simulated)]
         w.add(ev.ts, ev.dst_port)
         if w.distinct() >= self.SCAN_PORTS:
             return [Alert(

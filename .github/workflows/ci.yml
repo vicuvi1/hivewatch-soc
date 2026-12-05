@@ -22,9 +22,11 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - name: Lint (ruff, incl. bandit security rules)
-        run: ruff check hivewatch tests
+        run: ruff check hivewatch tests tools
       - name: Tests
         run: pytest -q
+      - name: Reproduce the portfolio investigation
+        run: python -m tools.review_login_burst
 
   docker:
     runs-on: ubuntu-latest

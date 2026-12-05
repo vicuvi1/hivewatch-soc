@@ -82,6 +82,10 @@ class Store:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(SCHEMA)
 
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
     # ------------------------------------------------------------------ writes
     def add_event(self, ev: Event) -> None:
         row = ev.to_dict()
